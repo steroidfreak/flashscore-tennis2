@@ -56,8 +56,16 @@ HEADLESS           = os.getenv("HEADLESS", "true").lower() in ("1", "true", "yes
 HEARTBEAT_INTERVAL = int(os.getenv("HEARTBEAT_INTERVAL", "43200"))
 DEBUG              = os.getenv("DEBUG", "false").lower() in ("1", "true", "yes")
 
-TG_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-TG_CHATS = [c.strip() for c in os.getenv("TELEGRAM_CHAT_IDS", "").split(",") if c.strip()]
+# Two independent (bot-token, chat-id) pairs. Either can be blank to disable.
+TG_PAIRS: list[tuple[str, str]] = []
+for tok_var, chat_var in (
+    ("TELEGRAM_BOT_TOKEN",   "TELEGRAM_CHAT_ID"),
+    ("TELEGRAM_BOT_TOKEN_2", "TELEGRAM_CHAT_ID_2"),
+):
+    tok  = os.getenv(tok_var,  "").strip()
+    chat = os.getenv(chat_var, "").strip()
+    if tok and chat:
+        TG_PAIRS.append((tok, chat))
 
 ALERT_STATE_FILE = Path(".alerted_anomalies.json")
 
@@ -69,12 +77,13 @@ UA = (
 
 # ── Telegram ─────────────────────────────────────────────────────────
 async def send_telegram(html_msg: str) -> None:
-    if not TG_TOKEN or not TG_CHATS:
-        print("[tg] TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_IDS not set — skipping send.")
+    """Send the message to every configured (bot, chat) pair."""
+    if not TG_PAIRS:
+        print("[tg] no TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID pairs set — skipping send.")
         return
-    url = f"https://api.telegram.org/bot{TG_TOKEN}/sendMessage"
     async with httpx.AsyncClient(timeout=15) as client:
-        for chat in TG_CHATS:
+        for idx, (token, chat) in enumerate(TG_PAIRS, start=1):
+            url = f"https://api.telegram.org/bot{token}/sendMessage"
             try:
                 resp = await client.post(url, json={
                     "chat_id":    chat,
@@ -83,9 +92,10 @@ async def send_telegram(html_msg: str) -> None:
                     "disable_web_page_preview": True,
                 })
                 if resp.status_code != 200:
-                    print(f"[tg] {chat} -> {resp.status_code}: {resp.text[:200]}")
+                    print(f"[tg] pair#{idx} chat={chat} -> "
+                          f"{resp.status_code}: {resp.text[:200]}")
             except Exception as exc:
-                print(f"[tg] {chat} send failed: {exc}")
+                print(f"[tg] pair#{idx} chat={chat} send failed: {exc}")
 
 
 # ── Alert-state persistence ──────────────────────────────────────────
@@ -279,7 +289,8 @@ async def main():
           f"Concurrency: {MAX_CONCURRENT}")
     print(f"  Headless: {HEADLESS} · Heartbeat: "
           f"{HEARTBEAT_INTERVAL}s" if HEARTBEAT_INTERVAL else "disabled")
-    print(f"  Telegram: {'ON' if (TG_TOKEN and TG_CHATS) else 'OFF'}")
+    print(f"  Telegram: {len(TG_PAIRS)} bot→chat pair(s) "
+          f"{'configured' if TG_PAIRS else '(none — alerts will not send)'}")
     print("═" * 60)
 
     alerted = load_alerted()          # {url: [[set,game], ...]}
