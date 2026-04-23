@@ -287,6 +287,33 @@ async def main():
     pending: dict[str, dict] = {}
     state = {"last_live": 0, "alerts_total": 0}
 
+    # ── Startup notification ──────────────────────────────────────────
+    # Tell Telegram what we're about to do, so the user can confirm the
+    # monitor came up cleanly (and remembers what it's for).
+    startup_msg = (
+        "🟢 <b>flashscore-tennis2 started</b>\n\n"
+        "<b>What I'm checking:</b>\n"
+        "For every live tennis match on Dafabet, I compare the scoreboard "
+        "<i>\"Game X / Set Y\"</i> against every <i>\"Nth Game / Mth Set\"</i> "
+        "market still listed on the page.\n\n"
+        "If a market is tagged with a game that has already been played "
+        "(e.g. live is Game 13 / Set 2 but \"12th Game / 2nd Set\" is still "
+        "listed), that's a stale-market anomaly and I'll send you the "
+        "match link.\n\n"
+        "<b>Settings:</b>\n"
+        f"  • Source: Dafabet only ({TENNIS_URL})\n"
+        f"  • Poll every {CHECK_INTERVAL}s\n"
+        f"  • Confirm across {CONFIRM_CYCLES} cycle(s) before alerting\n"
+        f"  • Concurrency: {MAX_CONCURRENT} match page(s) at a time\n"
+        f"  • Headless: {HEADLESS}\n"
+        f"  • Heartbeat: "
+        f"{'every ' + str(HEARTBEAT_INTERVAL) + 's' if HEARTBEAT_INTERVAL else 'disabled'}\n"
+        f"  • Debug logging: {'on' if DEBUG else 'off'}\n\n"
+        "I'll only message again when I either detect a stale market, "
+        "send a heartbeat, or crash."
+    )
+    await send_telegram(startup_msg)
+
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(
             headless=HEADLESS,
